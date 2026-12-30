@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
-from data import TARGETS, parser, target, tissue, volume
+from data import TARGETS, parser, run_folder, target, tissue, volume
 
 
 def errors(pred, ref, key):
@@ -22,7 +22,7 @@ def interval(values):
 
 
 def evaluate(args):
-    out = args.output / args.method / args.task
+    out = run_folder(args.output, args)
     keys = TARGETS[args.task]
     angular = args.method == "dimond" and args.task == "dti"
     if angular:

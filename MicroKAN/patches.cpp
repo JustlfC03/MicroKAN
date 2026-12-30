@@ -21,7 +21,7 @@ extern "C" int groups(int n, int k, int m, const int* anchor,
                 int b=field[a+search[j]];
                 if(b<0||b==ref)continue;
                 const float* z=patches+int64_t(b)*189;
-                
+
                 float d=0.f;
                 #pragma omp simd reduction(+:d)
                 for(int c=0;c<189;c++) {

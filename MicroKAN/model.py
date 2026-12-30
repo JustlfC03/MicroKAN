@@ -63,6 +63,10 @@ class MicroKAN(nn.Module):
         self.conv8 = nn.Conv3d(64, outputs, 3, padding=1)
 
     def forward(self, x):
+        if self.method == "plain":
+            for i in range(1, 9):
+                x = getattr(self, f"conv{i}")(x)
+            return x
         x1 = self.conv1(x)
         x2 = self.conv2(x1)
         x3 = self.conv3(x2)
@@ -71,3 +75,12 @@ class MicroKAN(nn.Module):
         x6 = self.conv6(x5 + x3)
         x7 = self.conv7(x6 + x2)
         return self.conv8(x7 + x1)
+
+
+def build_model(args):
+    if args.backbone == "kan":
+        return MicroKAN(args.method, args.task)
+    from cnn import ConnectCNN, DimondCNN, PlainCNN
+
+    cls = {"connect": ConnectCNN, "dimond": DimondCNN, "plain": PlainCNN}
+    return cls[args.method](args.task)

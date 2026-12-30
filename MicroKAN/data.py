@@ -13,8 +13,9 @@ RAW_NAMES = {"AD": "L1", "fic": "ficvf", "ODI": "odi"}
 
 def parser():
     p = argparse.ArgumentParser()
-    p.add_argument("method", choices=("connect", "dimond"))
+    p.add_argument("method", choices=("connect", "dimond", "plain"))
     p.add_argument("task", choices=("dti", "noddi"))
+    p.add_argument("--backbone", choices=("cnn", "kan"), default="kan")
     p.add_argument("--data", required=True, type=Path)
     p.add_argument("--subjects", required=True, nargs="+")
     p.add_argument("--checkpoints", default=Path("checkpoints"), type=Path)
@@ -28,18 +29,23 @@ def seed(value):
     torch.manual_seed(value)
 
 
+def run_folder(root, args):
+    name = args.method if args.backbone == "kan" else args.method + "_cnn"
+    return root / name / args.task
+
+
 def checkpoint(args, subject=None):
-    folder = args.checkpoints / args.method / args.task
+    folder = run_folder(args.checkpoints, args)
     return (
         folder / "final.pth"
-        if args.method == "connect"
+        if args.method != "dimond"
         else folder / subject / "final.pth"
     )
 
 
 def load_weights(model, path):
     state = torch.load(path, map_location="cpu", weights_only=True)
-    for key in ("state_dict", "model", "weights"):
+    for key in ("state_dict", "model_state_dict", "model", "weights"):
         if key in state:
             state = state[key]
             break
@@ -96,10 +102,14 @@ def starts(axis, size, pad=0):
 
 def grid(mask, local=False, pad=0):
     x, y, z = np.nonzero(mask)
+    if not len(z):
+        raise ValueError("Empty brain mask")
     boxes = []
     for k in starts(z, mask.shape[2], pad):
         if local:
-            x, y, _ = np.nonzero(mask[:, :, k : k + 63])
+            x, y, _ = np.nonzero(mask[:, :, k : k + 64])
+            if not len(x):
+                continue
         for i, j in itertools.product(
             starts(x, mask.shape[0], pad), starts(y, mask.shape[1], pad)
         ):

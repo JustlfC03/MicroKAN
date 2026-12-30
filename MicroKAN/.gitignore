@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+cache/
+checkpoints/
+data/
+predictions/
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+*.nii
+*.nii.gz
+*.npy
+*.npz
+*.so

@@ -6,8 +6,19 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
-from data import TARGETS, checkpoint, diffusion, grid, seed, target, tensor, tissue
-from model import MicroKAN
+from data import (
+    TARGETS,
+    checkpoint,
+    diffusion,
+    grid,
+    load_weights,
+    run_folder,
+    seed,
+    target,
+    tensor,
+    tissue,
+)
+from model import build_model
 
 
 def forward(model, x):
@@ -46,12 +57,12 @@ def window():
     return v[:, None, None] * v[None, :, None] * v[None, None, :]
 
 
-def prepare(folder, task, cache):
+def prepare(folder, task, cache, use_tissue=True):
     cache.mkdir(parents=True, exist_ok=True)
     x, m, *_ = diffusion(folder, task)
     y = np.stack([target(folder, task, k) for k in TARGETS[task]], -1)
     arrays = {"image": x, "brain": m, "target": y}
-    if task == "dti":
+    if task == "dti" and use_tissue:
         arrays["tissue"] = tissue(folder)
     for key, v in arrays.items():
         np.save(cache / key, v)
@@ -61,7 +72,7 @@ def prepare(folder, task, cache):
 
 
 def crop(sl, item, task, refine, index, rng):
-    if refine and rng.random() < 0.8:
+    if refine and min(item["brain"].shape) >= 64 and rng.random() < 0.8:
         origin = [
             min(n - 64, max(0, s.start + rng.randint(-9, 9)))
             for s, n in zip(sl, item["brain"].shape)
@@ -69,7 +80,7 @@ def crop(sl, item, task, refine, index, rng):
         moved = tuple(slice(i, i + 64) for i in origin)
         if np.count_nonzero(item["tissue"][moved]) >= 2048:
             sl = moved
-    if task == "noddi" and index % 4:
+    if task == "noddi" and min(item["brain"].shape) >= 64 and index % 4:
         for _ in range(5):
             origin = [s.start + rng.randint(0, 24) for s in sl]
             moved = tuple(slice(i, i + 40) for i in origin)
@@ -175,7 +186,8 @@ def fit(model, items, epochs, device, refine=False):
             optimizer.zero_grad(set_to_none=True)
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=mixed):
                 pred = forward(model, x)
-            loss = objective(task, pred, mask, truth, roi, taper)
+            block_window = taper[..., : mask.shape[2], : mask.shape[3], : mask.shape[4]]
+            loss = objective(task, pred, mask, truth, roi, block_window)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(
                 model.parameters(), limit, error_if_nonfinite=True
@@ -199,22 +211,22 @@ def train(args):
     out = checkpoint(args)
     out.parent.mkdir(exist_ok=True, parents=True)
     items = [
-        prepare(args.data / s, args.task, args.cache / args.task / s)
+        prepare(args.data / s, args.task, run_folder(args.cache, args) / s)
         for s in args.subjects
     ]
-    model = MicroKAN(args.method, args.task).to(args.device)
+    model = build_model(args).to(args.device)
     if args.task == "dti":
         if args.initial:
-            from data import load_weights
-
             load_weights(model, args.initial)
         else:
-            fit(model, items, 100, args.device)
+            fit(model, items, args.epochs or 100, args.device)
             torch.save(model.state_dict(), out.with_name("initial.pth"))
         seed(2026122907)
-        model = fit(model, items, 18, args.device, True)
+        model = fit(model, items, args.refine_epochs or 18, args.device, True)
     else:
-        fit(model, items, 180, args.device)
+        if args.initial:
+            load_weights(model, args.initial)
+        fit(model, items, args.epochs or 180, args.device)
     torch.save(model.state_dict(), out)
 
 
@@ -229,8 +241,9 @@ def predict(model, raw, mask, device):
         m = mask[sl][..., None]
         block = tensor(raw[sl] * m, device)
         vals = forward(model, block)[0].movedim(0, -1).cpu().numpy()
-        pred[sl] += vals * m * win[..., None]
-        count[sl] += win
+        weight = win[: m.shape[0], : m.shape[1], : m.shape[2]]
+        pred[sl] += vals * m * weight[..., None]
+        count[sl] += weight
     pred /= np.maximum(count[..., None], 1e-8)
     if task == "dti":
         v = np.array([0.0, -3.0, 1.0, 2.0])
