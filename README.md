@@ -1,50 +1,33 @@
 # MicroKAN
 
-## Training, prediction and evaluation
+MicroKAN estimates DTI and NODDI parameters from diffusion MRI. Connect and Plain use supervised training. DIMOND fits a separate model to each subject's diffusion signals.
 
-Use [MicroKAN/](MicroKAN/) for all twelve combinations. Each cell gives the first two arguments to `train.py`, `predict.py` and `evaluate.py`, followed by the backbone option.
+## Setup
 
-| Learning | Model | DTI | NODDI |
-| --- | --- | --- | --- |
-| Supervised | Connect-CNN | `connect dti --backbone cnn` | `connect noddi --backbone cnn` |
-| Supervised | Connect-KAN | `connect dti --backbone kan` | `connect noddi --backbone kan` |
-| Self-supervised | DIMOND-CNN | `dimond dti --backbone cnn` | `dimond noddi --backbone cnn` |
-| Self-supervised | DIMOND-KAN | `dimond dti --backbone kan` | `dimond noddi --backbone kan` |
-| Supervised | Plain-CNN | `plain dti --backbone cnn` | `plain noddi --backbone cnn` |
-| Supervised | Plain-KAN | `plain dti --backbone kan` | `plain noddi --backbone kan` |
-
-### Setup
+Run all commands from the repository root.
 
 ```bash
-cd MicroKAN
 python -m pip install -r requirements.txt
 ```
 
-DIMOND-KAN DTI uses g++ with C++17 and OpenMP for patch matching.
+DIMOND-KAN for DTI also requires g++ with C++17 and OpenMP support for patch matching.
 
-### Supervised example
+## Models
 
-Replace the example subject IDs with directory names under the data root. Use separate training and test subjects.
+Use the same model arguments with [train.py](train.py), [predict.py](predict.py) and [evaluate.py](evaluate.py).
 
-```bash
-python train.py connect dti --backbone kan --data /path/to/data --subjects train01 train02
-python predict.py connect dti --backbone kan --data /path/to/data --subjects test01
-python evaluate.py connect dti --backbone kan --data /path/to/data --subjects test01
-```
+| Training | Model | DTI | NODDI |
+| --- | --- | --- | --- |
+| Supervised | Connect-KAN | `connect dti --backbone kan` | `connect noddi --backbone kan` |
+| Supervised | Connect-CNN | `connect dti --backbone cnn` | `connect noddi --backbone cnn` |
+| Supervised | Plain-KAN | `plain dti --backbone kan` | `plain noddi --backbone kan` |
+| Supervised | Plain-CNN | `plain dti --backbone cnn` | `plain noddi --backbone cnn` |
+| Self-supervised | DIMOND-KAN | `dimond dti --backbone kan` | `dimond noddi --backbone kan` |
+| Self-supervised | DIMOND-CNN | `dimond dti --backbone cnn` | `dimond noddi --backbone cnn` |
 
-### Self-supervised example
+## Data
 
-DIMOND fits a separate model for each subject from diffusion signals. Use the same subject IDs for all three commands.
-
-```bash
-python train.py dimond noddi --backbone cnn --data /path/to/data --subjects test01
-python predict.py dimond noddi --backbone cnn --data /path/to/data --subjects test01
-python evaluate.py dimond noddi --backbone cnn --data /path/to/data --subjects test01
-```
-
-### Inputs and outputs
-
-DTI uses one b0 and six diffusion volumes at b = 1000 s/mm². NODDI uses three b0 volumes and the first 15 directions per shell at b = 1000, 2000 and 3000 s/mm².
+Set `--data` to the directory containing the subject folders. Each value passed to `--subjects` is a folder name. Braces below indicate separate files.
 
 ```text
 <root>/<id>/
@@ -57,92 +40,61 @@ DTI uses one b0 and six diffusion volumes at b = 1000 s/mm². NODDI uses three b
   diff-Gt-matlab/<id>noddiparameters_{fiso,ficvf,odi}.nii
 ```
 
-Reference maps are used for supervised training and evaluation. DTI evaluation uses the tissue mask, intersected with the brain mask for DIMOND. NODDI evaluation uses the brain mask. V1 is used for DIMOND DTI evaluation.
+| Task | Volumes selected in acquisition order | Input channels |
+| --- | --- | --- |
+| DTI | First b0 and first 6 directions at b = 1000 s/mm² | 7 |
+| NODDI | First 3 b0 volumes and first 15 directions per shell at b = 1000, 2000 and 3000 s/mm² | 48 |
 
-Checkpoints go to `checkpoints/`. NIfTI maps and subject-level `metrics.csv` files go to `predictions/`. Each model and task has its own directory. Use `--checkpoints` and `--output` to separate runs of the same model.
+Supervised training and evaluation use task-specific reference maps. Connect-KAN DTI training also uses the tissue mask. DIMOND training and prediction require only the files in `diff/`.
 
-### Training stages
+## Supervised example
 
-- Connect-KAN DTI runs 100 epochs followed by 18 refinement epochs. Connect-KAN NODDI runs 180 epochs.
-- DIMOND-KAN DTI runs 6,000 steps followed by 2,400 refinement steps. DIMOND-KAN NODDI selects a checkpoint by signal reconstruction loss during the first 19,980 steps and continues for 19,980 steps.
-- DIMOND-CNN DTI runs 20,820 updates and selects a checkpoint by reconstruction loss on shuffled blocks. Inference averages 20 dropout passes. DIMOND-CNN NODDI runs 20,000 updates.
+Replace the example IDs with separate training and test subjects.
 
-Use `--initial` to supply a checkpoint. For two-stage KAN models this starts refinement directly. Set `--epochs` and `--refine-epochs` for supervised stages, or `--steps` and `--refine-steps` for DIMOND stages.
-
-<details>
-<summary>Earlier implementation in the repository root</summary>
-
-### Supervised learning architecture:
-![supervised](img/supervised.png)
-(a) Overview of the supervised learning pipeline illustrates the workflow from diffusion-weighted MRI images to microstructural metric maps. (b) Mathematical formulation of the Conv-KAN operation, detailing the nonlinear convolutional mechanism based on spline activations. (c) Detailed depiction of the network architecture, contrasting the Plain-KAN structure for comparison with the Connect-KAN architecture, which incorporates skip connections to effectively enhance feature propagation and preserve spatial information without the use of pooling operations.
-
-#### Self-Supervised learning architecture:
-![self-supervised](img/self-supervised.png)
-The self-supervised learning framework DIMOND-KAN extends the Connect-KAN architecture to settings without external data and reference data for training. The model leverages inherent diffusion MRI signal relationships, avoiding explicit reliance on reference microstructural property maps and facilitating accurate microstructure estimation through self-supervision.
-
-
-## 1. Requirements
-Clone this repository and navigate to it in your terminal. Then run:
-```
-pip install -r requirements.txt
+```bash
+python train.py connect dti --backbone kan --data /path/to/data --subjects train01 train02
+python predict.py connect dti --backbone kan --data /path/to/data --subjects test01
+python evaluate.py connect dti --backbone kan --data /path/to/data --subjects test01
 ```
 
-## 2. Data Preparation
-### **(1) Data source:**
-Pre-processed diffusion MRI data from the Human Connectome Project (HCP) WU-Minn-Ox Consortium public database (https://www.humanconnectome.org) were utilized in this study.
+## Self-supervised example
 
-### **(2) Tips for DWI pre-processing:**
-- Follow the conventional DWI pre-processing pipeline (e.g., [HCP](https://www.humanconnectome.org), [MGH-CDMD](https://doi.org/10.1038/s41597-021-01092-6)).
+Use the same subject IDs for fitting, prediction and evaluation.
 
-- Conduct DWI bias correct using the **[dwibiascorrect](https://mrtrix.readthedocs.io/en/dev/reference/commands/dwibiascorrect.html)** function of MRtrix. Recommend to use MRtrix's **[docker image](https://mrtrix.readthedocs.io/en/dev/installation/using_containers.html)**.
-```
-# Note that the bias map of a single channel is directly multiplied onto each channel of the image,
-# effectively scaling each channel uniformly without altering the diffusion model parameters. 
-
-dwibiascorrect ants mwu100307_diff.nii.gz mwu100307_diff_biascorrect.nii.gz -fslgrad mwu100307_diff.bvec mwu100307_diff.bval -mask mwu100307_diff_mask.nii.gz -bias mwu100307_diff_bias.nii.gz
+```bash
+python train.py dimond noddi --backbone cnn --data /path/to/data --subjects test01
+python predict.py dimond noddi --backbone cnn --data /path/to/data --subjects test01
+python evaluate.py dimond noddi --backbone cnn --data /path/to/data --subjects test01
 ```
 
-## 3. Training
-- To train our model (DTI) in the paper, run this command:
-```
-python train_dti.py
-```
+## Training defaults
 
-- To train our model (NODDI) in the paper, run this command:
-```
-python train_noddi.py
-```
+| Model | DTI | NODDI |
+| --- | --- | --- |
+| Connect-KAN | 100 epochs + 18 refinement epochs | 180 epochs |
+| Connect-CNN | 100 epochs | 100 epochs |
+| Plain-KAN and Plain-CNN | 100 epochs | 100 epochs |
+| DIMOND-KAN | 6,000 steps + 2,400 refinement steps | 19,980 steps + 19,980 refinement steps |
+| DIMOND-CNN | 20,820 steps | 20,000 steps |
 
-## 4. Evaluation
-- To evaluate our model (DTI) in the paper, run this command:
-```
-python test_dti.py
-```
+Use `--epochs` for supervised training and `--steps` for DIMOND. For two-stage runs, set `--refine-epochs` or `--refine-steps` to change the second stage. Passing `--initial` to a two-stage model starts refinement from the supplied checkpoint.
 
-- To evaluate our model (NODDI) in the paper, run this command:
-```
-python test_noddi.py
-```
+DIMOND-KAN NODDI selects the first-stage checkpoint by mean signal reconstruction loss. DIMOND-CNN DTI selects a checkpoint by reconstruction loss on shuffled blocks and averages 20 dropout passes at inference.
 
-## 5. Metric Calculation
-- To calculate the DTI metric, run this command:
-```
-python pydti_dti.py
-```
+## Outputs
 
-- To calculate the NODDI metric, run this command:
-```
-python pydti_noddi.py
-```
+Training writes checkpoints to `checkpoints/`. Prediction writes NIfTI maps to `predictions/` under the model, task and subject ID. Evaluation writes a subject-level `metrics.csv` in the model and task directory. Use `--checkpoints` and `--output` to keep separate runs.
 
-## 6. References
-- Our Supervised learning architecture codebase is modified based on [DeepDTI](https://github.com/qiyuantian/DeepDTI).
+| Evaluation | Metrics | Mask |
+| --- | --- | --- |
+| Supervised DTI | FA, MD, AD, RD | Brain tissue |
+| DIMOND DTI | FA, MD, AD, V1 angular error | Intersection of brain and tissue masks |
+| NODDI | fiso, fic, ODI | Brain |
 
-- Our Self-Supervised learning architecture codebase is modified based on [DIMOND](https://github.com/Lthinker/DIMOND).
+[paired.py](paired.py) computes paired comparisons against Connect-KAN from a combined CSV with one row per subject and metric and one MAE column per method.
 
-## 7. Citation
-```
+## Acknowledgments
 
-```
+The supervised and self-supervised implementations build on [DeepDTI](https://github.com/qiyuantian/DeepDTI) and [DIMOND](https://github.com/Lthinker/DIMOND), respectively.
 
-</details>
+[MIT License](LICENSE)
