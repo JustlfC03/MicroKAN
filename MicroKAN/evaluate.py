@@ -1,0 +1,55 @@
+import csv
+from pathlib import Path
+
+import numpy as np
+
+from data import TARGETS, parser, target, tissue, volume
+
+
+def errors(pred, ref, key):
+    if key == "V1":
+        dot = np.abs((pred * ref).sum(-1))
+        scale = np.linalg.norm(pred, axis=1) * np.linalg.norm(ref, axis=1)
+        return np.degrees(np.arccos(np.clip(dot / np.maximum(scale, 1e-14), 0, 1)))
+    return np.abs(pred - ref) * (1000.0 if key in ("AD", "MD", "RD") else 1.0)
+
+
+def interval(values):
+    rng = np.random.default_rng(0)
+    n = len(values)
+    draws = [values[rng.integers(0, n, size=n)].mean() for _ in range(2000)]
+    return np.percentile(draws, [2.5, 97.5])
+
+
+def evaluate(args):
+    out = args.output / args.method / args.task
+    keys = TARGETS[args.task]
+    angular = args.method == "dimond" and args.task == "dti"
+    if angular:
+        keys = ("FA", "MD", "AD", "V1")
+    rows = []
+    for s in args.subjects:
+        folder = args.data / s
+        brain = volume(folder / "diff" / f"{s}_diff_mask.nii.gz") > 0.5
+        mask = brain if args.task == "noddi" else tissue(folder)
+        if angular:
+            mask &= brain
+        for key in keys:
+            ref = target(folder, args.task, key)[mask].astype(np.float64)
+            pred = volume(out / s / f"{key}.nii.gz")[mask].astype(np.float64)
+            values = errors(pred, ref, key)
+            row = dict(subject=s, metric=key, mae=values.mean())
+            if args.bootstrap and not angular:
+                row["low"], row["high"] = interval(values)
+            rows.append(row)
+    with (out / "metrics.csv").open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+
+
+if __name__ == "__main__":
+    p = parser()
+    p.add_argument("--output", type=Path, default=Path("predictions"))
+    p.add_argument("--bootstrap", action="store_true")
+    evaluate(p.parse_args())
