@@ -132,16 +132,15 @@ def objective(task, pred, brain, truth, roi=None, taper=None):
         truth
         * truth.new_tensor([1.0, 1000.0, 1000.0, 1000.0])[None, :, None, None, None]
     )
-    weights, penalty, beta = (
-        ([1.4, 1.0, 1.0, 1.0], 0.25, 0.015)
+    weights, beta = (
+        ([1.4, 1.0, 1.0, 1.0], 0.015)
         if roi is None
-        else ([2.8, 1.0, 1.0, 1.2], 0.20, 0.007)
+        else ([2.8, 1.0, 1.0, 1.2], 0.007)
     )
     err = F.smooth_l1_loss(pred, truth, beta=beta, reduction="none")
-    gap = (pred[:, 2:3] + 2 * pred[:, 3:4]) / 3 - pred[:, 1:2]
     loss = (err * pred.new_tensor(weights)[None, :, None, None, None]).sum(
         1, keepdim=True
-    ) + penalty * gap.abs()
+    )
     if roi is not None:
         brain = (0.1 * brain + 0.9 * roi * brain) * (0.25 + 0.75 * taper)
     return (loss * brain).sum() / brain.sum().clamp_min(1.0)
@@ -246,8 +245,6 @@ def predict(model, raw, mask, device):
         count[sl] += weight
     pred /= np.maximum(count[..., None], 1e-8)
     if task == "dti":
-        v = np.array([0.0, -3.0, 1.0, 2.0])
-        pred = (pred - (pred @ v)[..., None] * v / 14).astype("f4")
         pred[..., 0] = np.clip(pred[..., 0], 0, 1)
         pred[..., 1:] /= 1000.0
     else:
