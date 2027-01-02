@@ -88,8 +88,13 @@ Training writes checkpoints to `checkpoints/`. Prediction writes NIfTI maps to `
 | Evaluation | Metrics | Mask |
 | --- | --- | --- |
 | Supervised DTI | FA, MD, AD, RD | Brain tissue |
-| DIMOND DTI | FA, MD, AD, V1 angular error | Intersection of brain and tissue masks |
+| DIMOND DTI | FA, MD, AD | Brain tissue |
+| DIMOND DTI | V1 angular error (degrees) | Brain tissue where both estimated and reference V1 vectors are finite and nonzero |
 | NODDI | fiso, fic, ODI | Brain |
+
+For Tables 3 and S4, use the same brain tissue mask for all methods. The V1 error is the angle in degrees between the two axes, computed as `arccos(|u · v| / (‖u‖ ‖v‖))`. Opposite vectors give 0° and perpendicular vectors give 90°. The evaluator excludes invalid pairs before averaging within each subject. If a subject has no valid pairs, evaluation stops with an error.
+
+Table 3 reports the mean and sample standard deviation of the 10 subject-level errors, weighting each subject equally. Percentage decreases use the unrounded group means relative to six-direction FSL.
 
 [paired.py](paired.py) computes paired comparisons against Connect-KAN from a combined CSV with one row per subject and metric and one MAE column per method.
 

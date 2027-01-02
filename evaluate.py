@@ -8,9 +8,12 @@ from data import TARGETS, parser, run_folder, target, tissue, volume
 
 def errors(pred, ref, key):
     if key == "V1":
-        dot = np.abs((pred * ref).sum(-1))
         scale = np.linalg.norm(pred, axis=1) * np.linalg.norm(ref, axis=1)
-        return np.degrees(np.arccos(np.clip(dot / np.maximum(scale, 1e-14), 0, 1)))
+        valid = np.isfinite(scale) & (scale > 0)
+        if not valid.any():
+            raise ValueError("No valid V1 pairs in the brain tissue mask")
+        dot = np.abs((pred[valid] * ref[valid]).sum(-1))
+        return np.degrees(np.arccos(np.clip(dot / scale[valid], 0, 1)))
     return np.abs(pred - ref) * (1000.0 if key in ("AD", "MD", "RD") else 1.0)
 
 
@@ -30,10 +33,10 @@ def evaluate(args):
     rows = []
     for s in args.subjects:
         folder = args.data / s
-        brain = volume(folder / "diff" / f"{s}_diff_mask.nii.gz") > 0.5
-        mask = brain if args.task == "noddi" else tissue(folder)
-        if angular:
-            mask &= brain
+        if args.task == "noddi":
+            mask = volume(folder / "diff" / f"{s}_diff_mask.nii.gz") > 0.5
+        else:
+            mask = tissue(folder)
         for key in keys:
             ref = target(folder, args.task, key)[mask].astype(np.float64)
             pred = volume(out / s / f"{key}.nii.gz")[mask].astype(np.float64)
